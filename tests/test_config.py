@@ -14,23 +14,21 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def _reset_timezone_cache() -> Iterator[None]:
-    """Reset the module-level timezone cache before and after each test.
+    """Reset the timezone cache before and after each test.
 
     This ensures each test starts with a clean slate, unaffected by earlier
     tests or by the ``pytest_configure`` default in ``conftest.py``.
     """
-    import discord_reminder_bot._config as cfg
-
-    saved: pytz.BaseTzInfo | None = cfg.SCHEDULER_TIMEZONE
-    cfg.SCHEDULER_TIMEZONE = None
+    get_scheduler_timezone.cache_clear()
     try:
         yield
     finally:
-        cfg.SCHEDULER_TIMEZONE = saved
+        get_scheduler_timezone.cache_clear()
 
 
+@pytest.mark.usefixtures("_reset_timezone_cache")
 class TestGetSchedulerTimezone:
     """Tests for ``get_scheduler_timezone()``."""
 
@@ -81,6 +79,19 @@ class TestGetSchedulerTimezone:
         assert str(first) == "America/New_York"
         assert str(second) == "America/New_York"
         assert first is second
+
+    def test_cache_clear_reloads_env(self) -> None:
+        """Clearing the cache should make the next call read the env var again."""
+        with patch.dict("os.environ", {"TIMEZONE": "UTC"}, clear=True):
+            first = get_scheduler_timezone()
+
+        get_scheduler_timezone.cache_clear()
+
+        with patch.dict("os.environ", {"TIMEZONE": "Asia/Tokyo"}, clear=True):
+            second = get_scheduler_timezone()
+
+        assert str(first) == "UTC"
+        assert str(second) == "Asia/Tokyo"
 
     def test_dst_timezone(self) -> None:
         """A timezone with DST should be handled correctly."""

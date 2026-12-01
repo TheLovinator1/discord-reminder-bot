@@ -26,7 +26,7 @@ def calculate(job: Job) -> str:
     Returns:
         str: The time left for the job or "Paused" if the job is paused or has no next run time.
     """
-    trigger_time = None
+    trigger_time: datetime.datetime | None = None
     if isinstance(job.trigger, DateTrigger | IntervalTrigger):
         trigger_time = job.next_run_time or None
 
@@ -36,8 +36,6 @@ def calculate(job: Job) -> str:
             return "Paused"
 
         trigger_time = job.trigger.get_next_fire_time(None, datetime.datetime.now(tz=get_scheduler_timezone()))
-
-    logger.debug(f"{type(job.trigger)=}, {trigger_time=}")
 
     if not trigger_time:
         logger.debug("No trigger time found")
@@ -55,7 +53,7 @@ def get_human_readable_time(job: Job) -> str:
     Returns:
         str: The human-readable time.
     """
-    trigger_time = None
+    trigger_time: datetime.datetime | None = None
     if isinstance(job.trigger, DateTrigger | IntervalTrigger):
         trigger_time = job.next_run_time or None
 

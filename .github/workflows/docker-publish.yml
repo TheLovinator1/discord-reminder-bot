@@ -39,7 +39,7 @@ jobs:
         with:
           python-version: 3.14
 
-      - run: uv sync --all-extras --dev
+      - run: uv sync --all-extras --dev --locked
       - run: uv run pytest
 
       - uses: docker/setup-qemu-action@v4

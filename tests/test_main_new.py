@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -204,11 +205,12 @@ class TestBeforeSendSentry:
             # with the before_send callback. The sentry_sdk.init patch captures it.
             mock_client = MagicMock(spec=RemindBotClient)
             # _init_sentry is unbound, so we call it with mock_client as self
-            RemindBotClient._init_sentry(mock_client)
+            with patch.dict(os.environ, {"SENTRY_DSN": "https://public@example.com/1"}):
+                RemindBotClient._init_sentry(mock_client)
 
             yield mock_init.call_args[1]["before_send"]
 
-    def test_sensitive_fields_redacted_in_extra(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_sensitive_fields_redacted_in_extra(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """Sensitive fields in event extra should be replaced with [redacted]."""
         before_send = _capture_before_send
 
@@ -251,7 +253,7 @@ class TestBeforeSendSentry:
         assert thread_vars["channel_id"] == "[redacted]"
         assert thread_vars["safe_var"] == "ok"
 
-    def test_nonsensitive_fields_preserved(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_nonsensitive_fields_preserved(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """Non-sensitive fields should be left unchanged."""
         before_send = _capture_before_send
 
@@ -271,14 +273,14 @@ class TestBeforeSendSentry:
         assert result["extra"]["event_code"] == 8192
         assert result["extra"]["bot_is_ready"] is True
 
-    def test_before_send_returns_event(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_before_send_returns_event(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """before_send should always return the event (not None)."""
         before_send = _capture_before_send
 
         result = before_send({"extra": {}}, MagicMock())
         assert result is not None
 
-    def test_threads_is_none(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_threads_is_none(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """When threads is None, the function should not raise."""
         before_send = _capture_before_send
 
@@ -287,7 +289,7 @@ class TestBeforeSendSentry:
         assert result is not None
         assert result["extra"]["safe"] == "ok"
 
-    def test_threads_values_is_none(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_threads_values_is_none(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """When threads.values is None, the function should not raise."""
         before_send = _capture_before_send
 
@@ -295,7 +297,7 @@ class TestBeforeSendSentry:
         result = before_send(event, MagicMock())
         assert result is not None
 
-    def test_threads_values_is_not_list(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_threads_values_is_not_list(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """When threads.values is not a list, the function should not raise."""
         before_send = _capture_before_send
 
@@ -303,7 +305,7 @@ class TestBeforeSendSentry:
         result = before_send(event, MagicMock())
         assert result is not None
 
-    def test_threads_values_contains_non_dict(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_threads_values_contains_non_dict(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """Non-dict entries in the values list should be skipped without error."""
         before_send = _capture_before_send
 
@@ -326,7 +328,7 @@ class TestBeforeSendSentry:
         assert result is not None
         assert result["threads"]["values"][3]["vars"]["message"] == "[redacted]"
 
-    def test_frame_without_vars(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_frame_without_vars(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """A frame dict without 'vars' should be skipped."""
         before_send = _capture_before_send
 
@@ -341,7 +343,7 @@ class TestBeforeSendSentry:
         result = before_send(event, MagicMock())
         assert result is not None
 
-    def test_frame_vars_is_not_dict(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_frame_vars_is_not_dict(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """When a frame's 'vars' is not a dict, it should be skipped."""
         before_send = _capture_before_send
 
@@ -356,7 +358,7 @@ class TestBeforeSendSentry:
         result = before_send(event, MagicMock())
         assert result is not None
 
-    def test_multiple_threads_multiple_frames(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_multiple_threads_multiple_frames(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """Multiple threads with multiple frames should all be redacted."""
         before_send = _capture_before_send
 
@@ -387,7 +389,7 @@ class TestBeforeSendSentry:
         assert frames[1]["vars"]["channel_id"] == "[redacted]"
         assert frames[1]["vars"]["safe_val"] == "keep2"
 
-    def test_empty_threads_values(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_empty_threads_values(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """An empty list of values should be handled gracefully."""
         before_send = _capture_before_send
 
@@ -396,7 +398,7 @@ class TestBeforeSendSentry:
         assert result is not None
         assert result["threads"]["values"] == []
 
-    def test_threads_with_extra_keys(self, _capture_before_send: Callable[..., Any]) -> None:  # noqa: PT019
+    def test_threads_with_extra_keys(self, _capture_before_send: Callable[..., Any]) -> None:  # ruff: ignore[pytest-fixture-param-without-value]
         """Threads dict may contain extra keys beyond 'values'."""
         before_send = _capture_before_send
 
@@ -420,6 +422,131 @@ class TestBeforeSendSentry:
         frame_vars = result["threads"]["values"][0]["vars"]
         assert frame_vars["message"] == "[redacted]"
         assert frame_vars["author_id"] == "[redacted]"
+
+
+class TestInitSentry:
+    """Tests for Sentry initialization and opt-out behaviour."""
+
+    def test_empty_dsn_disables_sentry(self) -> None:
+        """An empty SENTRY_DSN should skip sentry_sdk.init entirely."""
+        from discord_reminder_bot.main import RemindBotClient
+
+        with (
+            patch("discord_reminder_bot.main.sentry_sdk.init") as mock_init,
+            patch.dict(os.environ, {"SENTRY_DSN": ""}),
+        ):
+            RemindBotClient._init_sentry(MagicMock(spec=RemindBotClient))
+
+        mock_init.assert_not_called()
+
+    def test_init_does_not_use_removed_send_default_pii(self) -> None:
+        """sentry-sdk 3.x removed send_default_pii; data_collection is used instead."""
+        from discord_reminder_bot.main import RemindBotClient
+
+        with (
+            patch("discord_reminder_bot.main.sentry_sdk.init") as mock_init,
+            patch.dict(os.environ, {"SENTRY_DSN": "https://public@example.com/1"}),
+        ):
+            RemindBotClient._init_sentry(MagicMock(spec=RemindBotClient))
+
+        kwargs = mock_init.call_args[1]
+        assert "send_default_pii" not in kwargs
+        assert "message" in kwargs["data_collection"]["stack_frame_variables"]["terms"]
+
+    def test_init_uses_configured_dsn(self) -> None:
+        """The DSN from the environment should be passed to sentry_sdk.init."""
+        from discord_reminder_bot.main import RemindBotClient
+
+        with (
+            patch("discord_reminder_bot.main.sentry_sdk.init") as mock_init,
+            patch.dict(os.environ, {"SENTRY_DSN": "https://public@example.com/1"}),
+        ):
+            RemindBotClient._init_sentry(MagicMock(spec=RemindBotClient))
+
+        assert mock_init.call_args[1]["dsn"] == "https://public@example.com/1"
+
+
+class TestFilterJobsForGuild:
+    """Tests for filtering exported reminder jobs by guild."""
+
+    @staticmethod
+    def _guild(guild_id: int, channel_ids: list[int], thread_ids: list[int] | None = None) -> MagicMock:
+        """Create a mock guild with the given channels and threads.
+
+        Returns:
+            A mock guild with ``id``, ``channels`` and ``threads`` attributes.
+        """
+        guild = MagicMock()
+        guild.id = guild_id
+        guild.channels = [MagicMock(id=channel_id) for channel_id in channel_ids]
+        guild.threads = [MagicMock(id=thread_id) for thread_id in (thread_ids or [])]
+        return guild
+
+    def test_removes_all_jobs_from_other_guilds(self) -> None:
+        """Adjacent jobs from other guilds should all be removed without a partial filter."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10])
+        jobs: list[dict] = [
+            {"id": "a", "kwargs": {"guild_id": 2, "channel_id": 20}},
+            {"id": "b", "kwargs": {"guild_id": 3, "channel_id": 30}},
+        ]
+
+        assert _filter_jobs_for_guild(jobs, guild) == []
+
+    def test_keeps_jobs_from_current_guild(self) -> None:
+        """Jobs in a channel of the current guild should be kept."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10])
+        jobs: list[dict] = [{"id": "a", "kwargs": {"channel_id": 10}}]
+
+        assert _filter_jobs_for_guild(jobs, guild) == jobs
+
+    def test_keeps_channel_jobs_without_guild_id(self) -> None:
+        """Channel reminders have no guild_id and should be kept by channel."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10])
+        jobs: list[dict] = [{"id": "a", "kwargs": {"channel_id": 10}}]
+
+        assert _filter_jobs_for_guild(jobs, guild) == jobs
+
+    def test_removes_jobs_from_other_channels(self) -> None:
+        """Jobs whose channel is not in the guild should be removed."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10])
+        jobs: list[dict] = [{"id": "a", "kwargs": {"channel_id": 20}}]
+
+        assert _filter_jobs_for_guild(jobs, guild) == []
+
+    def test_keeps_thread_jobs(self) -> None:
+        """Jobs in a thread of the current guild should be kept."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10], thread_ids=[11])
+        jobs: list[dict] = [{"id": "a", "kwargs": {"channel_id": 11}}]
+
+        assert _filter_jobs_for_guild(jobs, guild) == jobs
+
+    def test_keeps_dm_jobs_for_current_guild(self) -> None:
+        """DM reminders have a guild_id but no channel_id and should be kept."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10])
+        jobs: list[dict] = [{"id": "dm", "kwargs": {"guild_id": 1, "user_id": 2}}]
+
+        assert _filter_jobs_for_guild(jobs, guild) == jobs
+
+    def test_removes_dm_jobs_from_other_guilds(self) -> None:
+        """DM reminders belonging to another guild should be removed."""
+        from discord_reminder_bot.main import _filter_jobs_for_guild
+
+        guild = self._guild(1, [10])
+        jobs: list[dict] = [{"id": "dm", "kwargs": {"guild_id": 2, "user_id": 2}}]
+
+        assert _filter_jobs_for_guild(jobs, guild) == []
 
 
 class TestSendToDiscordChannelNotFound:
@@ -499,13 +626,14 @@ class TestRemindListThreadSupport:
         assert "discord.Thread" in source, f"Expected discord.Thread in source, got partial:\n{source[:300]}"
 
     def test_guild_channels_includes_threads(self) -> None:
-        """The guild channels list should include thread IDs."""
-        import inspect
+        """The guild channel IDs should include thread IDs."""
+        from discord_reminder_bot.main import _guild_channel_ids
 
-        from discord_reminder_bot.main import RemindGroup
+        guild = MagicMock()
+        guild.channels = [MagicMock(id=1)]
+        guild.threads = [MagicMock(id=2)]
 
-        source = inspect.getsource(RemindGroup.list.callback)
-        assert "guild.threads" in source, f"Expected guild.threads in source, got partial:\n{source[:300]}"
+        assert _guild_channel_ids(guild) == {1, 2}
 
 
 class TestFormatJobNotification:

@@ -1,20 +1,21 @@
 from __future__ import annotations
 
 import os
+from functools import cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytz
 from loguru import logger
 
-SCHEDULER_TIMEZONE: pytz.BaseTzInfo | None = None
 
-
+@cache
 def get_scheduler_timezone() -> pytz.BaseTzInfo:
     """Load (once) and return the configured timezone.
 
-    The timezone is read from the ``TIMEZONE`` environment variable on first
-    call and then cached.  This lazy-loading approach allows test fixtures to
-    set ``TIMEZONE`` before any code imports this module.
+    The timezone is read from the ``TIMEZONE`` environment variable on the first
+    call and cached. This lazy-loading approach allows test fixtures to set
+    ``TIMEZONE`` before any code imports this module. Call
+    ``get_scheduler_timezone.cache_clear()`` to reload it.
 
     Returns:
         A valid pytz timezone instance.
@@ -22,10 +23,6 @@ def get_scheduler_timezone() -> pytz.BaseTzInfo:
     Raises:
         ValueError: If the ``TIMEZONE`` env var is missing or invalid.
     """
-    global SCHEDULER_TIMEZONE  # noqa: PLW0603
-    if SCHEDULER_TIMEZONE is not None:
-        return SCHEDULER_TIMEZONE
-
     config_timezone: str | None = os.getenv("TIMEZONE")
     if not config_timezone:
         msg = "Missing timezone. Please set the TIMEZONE environment variable."
@@ -39,5 +36,4 @@ def get_scheduler_timezone() -> pytz.BaseTzInfo:
         raise ValueError(msg) from e
 
     logger.info(f"Using timezone: {config_timezone}. If this is incorrect, please set the TIMEZONE environment variable.")
-    SCHEDULER_TIMEZONE = pytz.timezone(config_timezone)
-    return SCHEDULER_TIMEZONE
+    return pytz.timezone(config_timezone)

@@ -25,3 +25,10 @@ def test_env_variables(dockerfile_content: str) -> None:
     """Test that the environment variables for Python are set in the Dockerfile."""
     assert "ENV PYTHONUNBUFFERED=1" in dockerfile_content, "PYTHONUNBUFFERED not set in Dockerfile"
     assert "ENV PYTHONDONTWRITEBYTECODE=1" in dockerfile_content, "PYTHONDONTWRITEBYTECODE not set in Dockerfile"
+
+
+def test_dependencies_are_locked(dockerfile_content: str) -> None:
+    """Test that the Docker image installs the committed lockfile."""
+    assert Path("uv.lock").is_file(), "uv.lock is missing; run 'uv lock' and commit it"
+    assert "source=uv.lock" in dockerfile_content, "Dockerfile does not copy uv.lock"
+    assert "uv sync --locked" in dockerfile_content, "Dockerfile does not install with --locked"

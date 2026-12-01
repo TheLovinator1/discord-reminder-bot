@@ -57,7 +57,7 @@ class _BaseReminderModifyModal(discord.ui.Modal):
 
     def _apply_trigger_changes(
         self,
-        interaction: discord.Interaction,  # noqa: ARG002
+        interaction: discord.Interaction,  # ruff: ignore[unused-method-argument]
     ) -> tuple[bool, str]:
         """Apply trigger-specific changes to the job.
 
@@ -179,7 +179,7 @@ class DateReminderModifyModal(_BaseReminderModifyModal):
         )
         self.add_item(self.time_input)
 
-    def _apply_trigger_changes(self, interaction: discord.Interaction) -> tuple[bool, str]:  # noqa: ARG002
+    def _apply_trigger_changes(self, interaction: discord.Interaction) -> tuple[bool, str]:  # ruff: ignore[unused-method-argument]
         """Reschedule the date-based job.
 
         Args:

@@ -16,7 +16,8 @@ COPY discord_reminder_bot /home/botuser/discord_reminder_bot
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --no-install-project
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    uv sync --locked --no-install-project
 
 ENV DATA_DIR=/home/botuser/data
 ENV SQLITE_LOCATION=/data/jobs.sqlite

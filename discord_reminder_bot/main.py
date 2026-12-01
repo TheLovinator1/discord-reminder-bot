@@ -40,9 +40,6 @@ if TYPE_CHECKING:
     from sentry_sdk.types import Event, Hint
 
 
-logger_configured: bool = False
-"""Flag to track whether the logger has been configured. This is necessary because discord.py may call on_ready multiple times due to its reconnection logic, and we want to avoid adding multiple handlers to the logger which would cause duplicate log entries."""
-
 REMINDER_LIST_VIEW_TIMEOUT: int = 180
 """The timeout for the reminder list view in seconds. After this time, the buttons will be disabled to prevent interactions with stale data."""
 
@@ -111,6 +108,7 @@ class RemindBotClient(discord.Client):
         """
         super().__init__(intents=intents, max_messages=None)
         self.tree = discord.app_commands.CommandTree(self)
+        self._logger_configured: bool = False
 
     async def on_error(self, event_method: str, *args: list[Any], **kwargs: dict[str, Any]) -> None:
         """Log errors that occur in the bot."""
@@ -133,8 +131,6 @@ class RemindBotClient(discord.Client):
             This function is not guaranteed to be the first event called. Likewise, this function is not guaranteed to only be called once.
             discord.py implements reconnection logic and thus will end up calling this event whenever a RESUME request fails.
         """
-        global logger_configured  # noqa: PLW0603
-
         logger_format = (
             "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | {extra[session_id]} | "
             "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
@@ -142,10 +138,10 @@ class RemindBotClient(discord.Client):
         )
         logger.configure(extra={"session_id": self.ws.session_id})
 
-        if not logger_configured:
+        if not self._logger_configured:
             logger.remove()
             logger.add(sys.stderr, format=logger_format)
-            logger_configured = True
+            self._logger_configured = True
 
         logger.info(f"Logged in as {self.user} ({self.user.id if self.user else 'Unknown'})")
 
@@ -186,8 +182,15 @@ class RemindBotClient(discord.Client):
 
         Strips potentially sensitive fields (reminder messages, user IDs, channel IDs, guild IDs)
         from event extra data before sending to Sentry.
+
+        Sentry is disabled entirely when ``SENTRY_DSN`` is set to an empty string.
         """
         default_sentry_dsn: str = "https://c4c61a52838be9b5042144420fba5aaa@o4505228040339456.ingest.us.sentry.io/4508707268984832"
+
+        dsn: str = os.getenv("SENTRY_DSN", default_sentry_dsn)
+        if not dsn:
+            logger.info("Sentry disabled because SENTRY_DSN is empty.")
+            return
 
         sensitive_fields: set[str] = {"message", "channel_id", "author_id", "user_id", "guild_id"}
 
@@ -233,17 +236,22 @@ class RemindBotClient(discord.Client):
             return event
 
         sentry_sdk.init(
-            dsn=os.getenv("SENTRY_DSN", default_sentry_dsn),
+            dsn=dsn,
             before_send=before_send,
             environment=platform.node() or "Unknown",
-            send_default_pii=True,
+            data_collection={
+                "stack_frame_variables": {
+                    "mode": "denylist",
+                    "terms": sorted(sensitive_fields),
+                },
+            },
             integrations=[
                 AsyncioIntegration(),
                 SysExitIntegration(capture_successful_exits=True),
             ],
         )
 
-        logger.info(f"Sentry initialized with DSN: {default_sentry_dsn[:30]}...")
+        logger.info(f"Sentry initialized with DSN: {dsn[:30]}...")
 
 
 def format_job_for_ui(job: Job) -> str:
@@ -287,6 +295,74 @@ def format_job_for_ui(job: Job) -> str:
 
     logger.debug(f"Formatted job for UI: {msg}")
     return msg
+
+
+def _guild_channel_ids(guild: discord.Guild) -> set[int]:
+    """Return the IDs of all channels and threads in the guild.
+
+    Args:
+        guild: The guild to get channel IDs for.
+
+    Returns:
+        The IDs of the guild's channels and threads.
+    """
+    channel_ids: set[int] = {channel.id for channel in guild.channels}
+    channel_ids.update(thread.id for thread in guild.threads)
+    return channel_ids
+
+
+def _job_kwargs_belong_to_guild(job_kwargs: dict[str, Any], guild: discord.Guild, channel_ids: set[int]) -> bool:
+    """Return whether the job kwargs belong to the given guild.
+
+    DM reminders store a ``guild_id`` but no ``channel_id``. Channel reminders
+    store a ``channel_id`` but no ``guild_id``.
+
+    Args:
+        job_kwargs: The kwargs of a reminder job.
+        guild: The guild to check against.
+        channel_ids: The IDs of the guild's channels and threads.
+
+    Returns:
+        Whether the job belongs to the guild.
+    """
+    # Discord snowflake IDs are always positive, so a falsy guild_id means the
+    # job isn't tied to a guild (e.g. a channel reminder).
+    job_guild_id = job_kwargs.get("guild_id")
+    if job_guild_id and int(job_guild_id) != guild.id:
+        return False
+
+    channel_id = job_kwargs.get("channel_id")
+    if channel_id is None:
+        # Only guild-bound reminders (DMs) are allowed to have no channel.
+        return bool(job_guild_id)
+
+    return channel_id in channel_ids
+
+
+def _filter_jobs_for_guild(jobs: list[dict[str, Any]], guild: discord.Guild) -> list[dict[str, Any]]:
+    """Return only the jobs that belong to the given guild.
+
+    Jobs are filtered by their stored ``guild_id`` (DM reminders) and by whether
+    their ``channel_id`` is a channel or thread in the guild (channel reminders).
+
+    Args:
+        jobs: Serialized jobs as returned by ``scheduler.export_jobs``.
+        guild: The guild to keep jobs for.
+
+    Returns:
+        The jobs that belong to the guild.
+    """
+    channel_ids: set[int] = _guild_channel_ids(guild)
+
+    filtered_jobs: list[dict[str, Any]] = []
+    for job in jobs:
+        if not _job_kwargs_belong_to_guild(job.get("kwargs", {}), guild, channel_ids):
+            logger.debug(f"Skipping job: {job.get('id')} because it's not in the current guild.")
+            continue
+
+        filtered_jobs.append(job)
+
+    return filtered_jobs
 
 
 class ReminderListView(discord.ui.View):
@@ -821,17 +897,8 @@ class RemindGroup(discord.app_commands.Group):
             return
 
         # Filter jobs by guild
-        guild_jobs: list[Job] = []
-        channels_in_this_guild: list[int] = [c.id for c in guild.channels] + [t.id for t in guild.threads] if guild else []
-        for job in all_jobs:
-            guild_id_from_kwargs = int(job.kwargs.get("guild_id", 0))
-            if guild_id_from_kwargs and guild_id_from_kwargs != guild.id:
-                continue
-
-            if job.kwargs.get("channel_id") not in channels_in_this_guild:
-                continue
-
-            guild_jobs.append(job)
+        channel_ids: set[int] = _guild_channel_ids(guild)
+        guild_jobs: list[Job] = [job for job in all_jobs if _job_kwargs_belong_to_guild(job.kwargs, guild, channel_ids)]
 
         if not guild_jobs:
             await interaction.followup.send(content="No scheduled jobs found in this server.", ephemeral=True)
@@ -1131,28 +1198,17 @@ class RemindGroup(discord.app_commands.Group):
                 await interaction.followup.send(content="Failed to get user.", ephemeral=True)
                 return
 
-            is_admin: bool = interaction_channel.permissions_for(interaction.user).administrator
-            if not is_admin:
-                await interaction.followup.send(content="You must be an administrator to backup all servers.", ephemeral=True)
+            guild: discord.Guild | None = interaction.guild
+            if not guild:
+                await interaction.followup.send(content="This command can only be used in a server.", ephemeral=True)
                 return
 
-            # Can't be 0 because that's the default value for jobs without a guild
-            # TODO(TheLovinator): This will probably fuck me in the ass in the future, so should probably not be -1 or 0.  # noqa: TD003
-            guild_id: int = interaction.guild.id if interaction.guild else -1
-            channels_in_this_guild: list[int] = [c.id for c in interaction.guild.channels] if interaction.guild else []
-            logger.debug(f"Guild ID: {guild_id}")
+            is_admin: bool = interaction_channel.permissions_for(interaction.user).administrator
+            if not is_admin:
+                await interaction.followup.send(content="You must be an administrator to backup reminders.", ephemeral=True)
+                return
 
-            for job in jobs_data.get("jobs", []):
-                # Check if the job is in the current guild
-                job_guild_id = int(job.get("kwargs", {}).get("guild_id", 0))
-                if job_guild_id and job_guild_id != guild_id:
-                    logger.debug(f"Skipping job: {job.get('id')} because it's not in the current guild.")
-                    jobs_data["jobs"].remove(job)
-
-                # Check if the channel is in the current guild
-                if job.get("kwargs", {}).get("channel_id") not in channels_in_this_guild:
-                    logger.debug(f"Skipping job: {job.get('id')} because it's not in the current guild.")
-                    jobs_data["jobs"].remove(job)
+            jobs_data["jobs"] = _filter_jobs_for_guild(jobs_data.get("jobs", []), guild)
 
         # If we have no jobs left, return an error message
         if not jobs_data.get("jobs"):
