@@ -31,7 +31,7 @@ from discord_reminder_bot.settings import export_reminder_jobs_to_markdown, get_
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from types import CoroutineType
+    from types import CoroutineType, ModuleType
 
     from apscheduler.job import Job
     from discord.guild import GuildChannel
@@ -157,6 +157,8 @@ class RemindBotClient(discord.Client):
 
     async def setup_hook(self) -> None:
         """Setup the bot."""
+        _register_module_aliases()
+
         self._init_sentry()
 
         scheduler.add_listener(my_listener, EVENT_JOB_MISSED | EVENT_JOB_ERROR)
@@ -1756,6 +1758,50 @@ async def _get_channel_or_fetch(channel_id: int) -> GuildChannel | discord.Threa
         logger.debug(f"bot.fetch_channel({channel_id}) returned: {channel}")
 
     return channel
+
+
+def _register_module_aliases() -> None:
+    """Make both persisted APScheduler function references resolve to this module.
+
+    APScheduler stores the function of a job as a textual ``module:function``
+    reference and resolves it with :func:`apscheduler.util.ref_to_obj` whenever
+    the job is loaded from the SQLite job store. The stored spelling depends on
+    how the bot was launched when the job was created:
+
+    * Running the file as a script or with ``python -m`` makes it ``__main__``,
+      so the reference is ``__main__:send_to_discord``.
+    * Launching via an entry point or importing the module (e.g. the old
+      ``bot = "discord_reminder_bot.main:start"`` Poetry script) makes it
+      ``discord_reminder_bot.main``, so the reference is
+      ``discord_reminder_bot.main:send_to_discord``.
+
+    Both spellings therefore occur in persisted job stores.
+
+    When the bot is started with ``python -m discord_reminder_bot.main`` (as the
+    Docker image does), the running module only exists as ``__main__`` and not
+    under its importable name. Resolving ``discord_reminder_bot.main:...`` then
+    imports a *second* copy of this module, including a second, never-started
+    ``bot`` object, so the job fails with "Bot is not ready!".
+
+    Registering the running module under its importable name, and exposing the
+    job callables on ``__main__``, guarantees that both spellings resolve to the
+    same live function and the same global ``bot``.
+
+    This is idempotent and safe to call every time the scheduler loads jobs.
+    """
+    this_module: ModuleType = sys.modules[__name__]
+
+    if "discord_reminder_bot.main" not in sys.modules:
+        sys.modules["discord_reminder_bot.main"] = this_module
+        package: ModuleType | None = sys.modules.get("discord_reminder_bot")
+        if package is not None:
+            package.main = this_module  # type: ignore[attr-defined]
+
+    main_module: ModuleType | None = sys.modules.get("__main__")
+    if main_module is not None and main_module is not this_module:
+        for name in ("send_to_discord", "send_to_user"):
+            if hasattr(this_module, name):
+                setattr(main_module, name, getattr(this_module, name))
 
 
 if __name__ == "__main__":
